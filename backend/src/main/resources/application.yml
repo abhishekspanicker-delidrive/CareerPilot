@@ -1,0 +1,21 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: careerpilot-backend
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:backend/.env[.properties]
+
+careerpilot:
+  quotas:
+    daily-ai-limit: ${CAREERPILOT_DAILY_AI_LIMIT:5}
+  ai:
+    # Free-first backend AI settings (Gemini free tier / OpenRouter :free / Ollama)
+    provider: ${CAREERPILOT_AI_PROVIDER:gemini}
+    api-key: ${CAREERPILOT_AI_KEY:}
+    model: ${CAREERPILOT_AI_MODEL:gemini-2.5-flash}
+    ollama-url: ${CAREERPILOT_OLLAMA_URL:http://localhost:11434}
+    base-url: ${CAREERPILOT_AI_BASE_URL:}

@@ -1,0 +1,6 @@
+io\careerpilot\service\GapsStep7Tests.class
+io\careerpilot\service\OutreachStep5Tests.class
+io\careerpilot\service\TrackerStep6Tests.class
+io\careerpilot\controller\ApiControllerTests.class
+io\careerpilot\service\CoreEngineTests.class
+io\careerpilot\service\CvStep4Tests.class
