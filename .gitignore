@@ -2,7 +2,7 @@
 node_modules/
 
 # WXT build & generated artifacts
-extension/.output/
+# extension/.output/
 extension/.wxt/
 *.zip
 
