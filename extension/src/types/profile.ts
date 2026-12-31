@@ -50,6 +50,28 @@ export interface MasterCV {
   updatedAt: string;
 }
 
+export type YesNoPreference = '' | 'yes' | 'no';
+export type CommutePreference = '' | 'yes' | 'no' | 'local_only';
+
+export interface ScreeningAnswerRule {
+  keyword: string;
+  answer: string;
+}
+
+export interface ScreeningDefaults {
+  defaultYearsOfExperience?: number;
+  skillYears?: Record<string, number>;
+  willingToCommute?: CommutePreference;
+  commuteCity?: string;
+  commuteRadiusKm?: number;
+  commuteOutsideAction?: '' | 'no';
+  willingToRelocate?: YesNoPreference;
+  hasBachelorsDegree?: YesNoPreference;
+  currentSalary?: string;
+  expectedSalary?: string;
+  customRules?: ScreeningAnswerRule[];
+}
+
 export interface UserProfile {
   targetRoles: string[];
   minSalary?: {
@@ -63,4 +85,5 @@ export interface UserProfile {
   dealbreakers: string[];
   bannedAiPhrases: string[];
   lockedSections: string[];
+  screeningDefaults?: ScreeningDefaults;
 }

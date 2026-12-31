@@ -1,12 +1,47 @@
-import { autofillFormInDocument, hasFillableFormElements } from '../lib/autofill';
+import {
+  advanceApplicationStep,
+  autofillFormInDocument,
+  clickApplyTriggerInDocument,
+  confirmSubmitApplication,
+  detectJobLocationInDocument,
+  detectJobUnavailableReason,
+  ensureUploadedResumeSelected,
+  hasFillableFormElements,
+  inspectApplicationStep,
+} from '../lib/autofill';
 import { extractJdFromDocument } from '../lib/jd-dom-extractor';
-import type { ExtensionMessage } from '../lib/messaging';
-import type { AutofillFieldPayload, AutofillResult } from '../types/autopilot';
+import type { ExtensionMessage, SearchScanResult } from '../lib/messaging';
+import {
+  detectAuthOrCaptchaWall,
+  extractSearchLinksFromDocument,
+  findLinkedInClickableCards,
+} from '../lib/portal-scanner';
+import type {
+  ApplicationStepInfo,
+  AutofillFieldPayload,
+  AutofillResult,
+} from '../types/autopilot';
 
 declare global {
   interface Window {
     __careerpilotContentRegistered?: boolean;
     __careerpilotAutofill?: (payload: AutofillFieldPayload) => AutofillResult;
+    __careerpilotScanSearch?: () => SearchScanResult;
+    __careerpilotGetCardCount?: () => number;
+    __careerpilotClickCardAt?: (index: number) => {
+      clicked: boolean;
+      totalCards: number;
+      label: string;
+    };
+    __careerpilotClickApply?: () => ReturnType<typeof clickApplyTriggerInDocument>;
+    __careerpilotCheckUnavailable?: () => ReturnType<typeof detectJobUnavailableReason>;
+    __careerpilotInspectStep?: () => ApplicationStepInfo;
+    __careerpilotAdvanceStep?: () => ReturnType<typeof advanceApplicationStep>;
+    __careerpilotConfirmSubmit?: () => ReturnType<typeof confirmSubmitApplication>;
+    __careerpilotExtractLocation?: () => string;
+    __careerpilotEnsureResumeSelected?: (
+      filename: string,
+    ) => ReturnType<typeof ensureUploadedResumeSelected>;
   }
 }
 
@@ -23,6 +58,32 @@ export default defineContentScript({
   main() {
     window.__careerpilotAutofill = (payload: AutofillFieldPayload) =>
       autofillFormInDocument(document, payload);
+    window.__careerpilotScanSearch = () => ({
+      authIssue: detectAuthOrCaptchaWall(document, window.location.href),
+      links: extractSearchLinksFromDocument(document, window.location.href),
+    });
+    window.__careerpilotGetCardCount = () => findLinkedInClickableCards(document).length;
+    window.__careerpilotClickCardAt = (index: number) => {
+      const cards = findLinkedInClickableCards(document);
+      const card = cards[index];
+      if (!card) {
+        return { clicked: false, totalCards: cards.length, label: '' };
+      }
+      card.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
+      const target =
+        (card.querySelector('a, [role="button"], button') as HTMLElement | null) ?? card;
+      target.click();
+      const label = (card.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      return { clicked: true, totalCards: cards.length, label };
+    };
+    window.__careerpilotClickApply = () => clickApplyTriggerInDocument(document);
+    window.__careerpilotCheckUnavailable = () => detectJobUnavailableReason(document);
+    window.__careerpilotInspectStep = () => inspectApplicationStep(document);
+    window.__careerpilotAdvanceStep = () => advanceApplicationStep(document);
+    window.__careerpilotConfirmSubmit = () => confirmSubmitApplication(document);
+    window.__careerpilotExtractLocation = () => detectJobLocationInDocument(document);
+    window.__careerpilotEnsureResumeSelected = (filename: string) =>
+      ensureUploadedResumeSelected(document, filename);
 
     if (window.__careerpilotContentRegistered) return;
     window.__careerpilotContentRegistered = true;

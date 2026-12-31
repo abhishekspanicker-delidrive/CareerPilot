@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { backendClient } from '../../../lib/backend-client';
+import { storage } from '../../../lib/storage';
 import type { BackendHealth } from '../../../types/ai';
 import type { EvaluationResult } from '../../../types/evaluation';
 import {
@@ -32,7 +33,8 @@ interface Props {
 type FilterMode = 'ALL' | 'READY' | 'APPLIED' | 'INTERVIEW' | 'FOLLOWUPS';
 
 function downloadTextFile(content: string, filename: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
+  const withBom = mimeType.includes('text/csv') ? `\uFEFF${content}` : content;
+  const blob = new Blob([withBom], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -41,6 +43,73 @@ function downloadTextFile(content: string, filename: string, mimeType: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+function escapeCsvCellLocal(raw: string): string {
+  let val = raw ?? '';
+  if (val.length > 0 && /^[=+\-@\t\r]/.test(val)) {
+    val = `'${val}`;
+  }
+  return `"${val.replace(/"/g, '""')}"`;
+}
+
+function buildLocalCsvFallback(
+  entries: TrackerEntry[],
+  evaluations: EvaluationResult[],
+  tailoredCvs: Record<string, unknown>,
+  outreachPacks: Record<string, unknown>,
+): string {
+  const header =
+    '#,Date,Company,Via,Role,Location,Platform,Score,Decision,Status,PDF,TailoredCV,OutreachReady,CVMatch,RoleAlignment,CompensationFit,CultureSignals,RedFlagDeductions,MatchedRequirements,MissingSkills,RedFlags,Summary,PostingClosed,InjectionWarnings,ProviderUsed,EvaluatedAt,LastContact,UpdatedAt,URL,Notes,TrackerID,EvaluationID\n';
+  const evalById = new Map(evaluations.map((ev) => [ev.id, ev]));
+  const rows = entries.map((e, i) => {
+    const ev =
+      (e.evaluationId ? evalById.get(e.evaluationId) : undefined) ??
+      evaluations.find((cand) => e.url && cand.jd?.url === e.url);
+    const jd = ev?.jd;
+    const dim = ev?.dimensions;
+    const evalId = e.evaluationId || ev?.id || '';
+    const matched = (ev?.weightedRequirements ?? [])
+      .filter((r) => r.status === 'matched')
+      .map((r) => r.requirement)
+      .join('; ');
+    const cols = [
+      String(i + 1),
+      e.date || '',
+      e.company || jd?.company || '?',
+      e.via || '-',
+      e.role || jd?.title || '',
+      jd?.location || '',
+      e.platform || jd?.platform || '',
+      e.score != null ? e.score.toFixed(1) : ev ? ev.globalScore.toFixed(1) : 'N/A',
+      ev?.decision || '',
+      e.status,
+      e.pdfReady ? 'YES' : 'NO',
+      evalId && evalId in tailoredCvs ? 'YES' : 'NO',
+      evalId && evalId in outreachPacks ? 'YES' : 'NO',
+      dim ? dim.cvMatch.toFixed(1) : '',
+      dim ? dim.roleAlignment.toFixed(1) : '',
+      dim ? dim.compensationFit.toFixed(1) : '',
+      dim ? dim.cultureSignals.toFixed(1) : '',
+      dim ? dim.redFlagDeductions.toFixed(1) : '',
+      matched,
+      (ev?.missingSkills ?? []).join('; '),
+      (ev?.redFlags ?? []).join('; '),
+      ev?.summary || '',
+      jd ? (jd.isLikelyClosed ? 'YES' : 'NO') : '',
+      (jd?.injectionWarnings ?? []).join('; '),
+      ev?.providerUsed || '',
+      ev?.evaluatedAt || '',
+      e.lastContactAt || '',
+      e.updatedAt || '',
+      e.url || jd?.url || '',
+      e.notes || '',
+      e.id || '',
+      evalId,
+    ];
+    return `${cols.map((c, colIdx) => (colIdx === 0 ? c : escapeCsvCellLocal(c))).join(',')}\n`;
+  });
+  return `${header}${rows.join('')}`;
 }
 
 export default function TrackerView({
@@ -209,20 +278,32 @@ export default function TrackerView({
   }
 
   async function handleExport(kind: 'csv' | 'md') {
-    if (!backendHealth) return;
     setBusyAction(true);
     setError(null);
     try {
-      const res =
-        kind === 'csv'
-          ? await backendClient.exportTrackerCsv(entries)
-          : await backendClient.exportTrackerMarkdown(entries);
-      downloadTextFile(
-        res.content,
-        res.filename,
-        kind === 'csv' ? 'text/csv;charset=utf-8' : 'text/markdown;charset=utf-8',
-      );
-      setNotice(`Downloaded ${res.filename}`);
+      if (kind === 'csv') {
+        const [tailoredCvs, outreachPacks] = await Promise.all([
+          storage.getTailoredCvs(),
+          storage.getOutreachPacks(),
+        ]);
+        const res = backendHealth
+          ? await backendClient.exportTrackerCsv(entries, {
+              evaluations,
+              tailoredCvs,
+              outreachPacks,
+            })
+          : {
+              content: buildLocalCsvFallback(entries, evaluations, tailoredCvs, outreachPacks),
+              filename: `careerpilot-applications-${new Date().toISOString().slice(0, 10)}.csv`,
+            };
+        downloadTextFile(res.content, res.filename, 'text/csv;charset=utf-8');
+        setNotice(`Downloaded ${res.filename} (${entries.length} role(s) with full evaluation details).`);
+      } else {
+        if (!backendHealth) return;
+        const res = await backendClient.exportTrackerMarkdown(entries);
+        downloadTextFile(res.content, res.filename, 'text/markdown;charset=utf-8');
+        setNotice(`Downloaded ${res.filename}`);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export failed.');
     } finally {
@@ -263,7 +344,7 @@ export default function TrackerView({
         <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800">
           <button
             onClick={() => void handleExport('csv')}
-            disabled={busyAction || !backendHealth || entries.length === 0}
+            disabled={busyAction || entries.length === 0}
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-950 hover:bg-slate-800 disabled:opacity-50 text-[11px] text-slate-200"
           >
             <Download className="h-3 w-3" />

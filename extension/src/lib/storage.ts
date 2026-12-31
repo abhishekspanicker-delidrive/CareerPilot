@@ -1,11 +1,16 @@
 import type { BackendSettings } from '../types/ai';
-import type { AutofillFieldPayload } from '../types/autopilot';
+import type {
+  ApplyQueueState,
+  AutofillFieldPayload,
+  PatrolConfig,
+  PatrolState,
+} from '../types/autopilot';
 import type { OutreachPack, TailoredCV } from '../types/cv';
 import type { EvaluationResult } from '../types/evaluation';
 import type { MasterCV, UserProfile } from '../types/profile';
 import type { TrackerEntry } from '../types/tracker';
 
-const KEYS = {
+export const STORAGE_KEYS = {
   BACKEND_SETTINGS: 'careerpilot_backend_settings',
   MASTER_CV: 'careerpilot_master_cv',
   USER_PROFILE: 'careerpilot_user_profile',
@@ -15,8 +20,41 @@ const KEYS = {
   TRACKER_ENTRIES: 'careerpilot_tracker_entries',
   AUTOFILL_PAYLOADS: 'careerpilot_autofill_payloads',
   AUTOPILOT_THRESHOLD: 'careerpilot_autopilot_threshold',
+  PATROL_CONFIG: 'careerpilot_patrol_config',
+  PATROL_STATE: 'careerpilot_patrol_state',
+  APPLY_QUEUE_STATE: 'careerpilot_apply_queue_state',
   CLIENT_ID: 'careerpilot_client_id',
 } as const;
+
+const KEYS = STORAGE_KEYS;
+
+export const DEFAULT_PATROL_CONFIG: PatrolConfig = {
+  sources: [],
+  maxJobsPerSource: 8,
+  delayMs: 3500,
+  scheduleMinutes: 0,
+  useAi: false,
+};
+
+export const DEFAULT_PATROL_STATE: PatrolState = {
+  status: 'idle',
+  scannedCount: 0,
+  qualifiedCount: 0,
+  skippedCount: 0,
+  duplicateSkippedCount: 0,
+  message: '',
+};
+
+export const DEFAULT_APPLY_QUEUE_STATE: ApplyQueueState = {
+  status: 'idle',
+  filledCount: 0,
+  attachedFiles: [],
+  filledFields: [],
+  unfilledRequired: [],
+  warnings: [],
+  message: '',
+  remainingReadyCount: 0,
+};
 
 export const DEFAULT_BACKEND_SETTINGS: BackendSettings = {
   backendUrl: 'http://localhost:8080',
@@ -33,6 +71,16 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   dealbreakers: [],
   bannedAiPhrases: ['delve', 'testament', 'tapestry', 'thrilled to apply', 'synergy'],
   lockedSections: [],
+  screeningDefaults: {
+    willingToCommute: '',
+    commuteCity: '',
+    commuteRadiusKm: 25,
+    commuteOutsideAction: '',
+    willingToRelocate: '',
+    hasBachelorsDegree: '',
+    skillYears: {},
+    customRules: [],
+  },
 };
 
 async function getItem<T>(key: string, fallback: T): Promise<T> {
@@ -67,7 +115,14 @@ export const storage = {
 
   getUserProfile: async (): Promise<UserProfile> => {
     const stored = await getItem<Partial<UserProfile>>(KEYS.USER_PROFILE, {});
-    return { ...DEFAULT_USER_PROFILE, ...stored };
+    return {
+      ...DEFAULT_USER_PROFILE,
+      ...stored,
+      screeningDefaults: {
+        ...DEFAULT_USER_PROFILE.screeningDefaults,
+        ...(stored.screeningDefaults ?? {}),
+      },
+    };
   },
   saveUserProfile: (profile: UserProfile) => setItem(KEYS.USER_PROFILE, profile),
 
@@ -126,6 +181,29 @@ export const storage = {
   getAutopilotThreshold: () => getItem<number>(KEYS.AUTOPILOT_THRESHOLD, 3.5),
   saveAutopilotThreshold: (threshold: number) =>
     setItem(KEYS.AUTOPILOT_THRESHOLD, threshold),
+
+  getPatrolConfig: async (): Promise<PatrolConfig> => {
+    const stored = await getItem<Partial<PatrolConfig>>(KEYS.PATROL_CONFIG, {});
+    return {
+      ...DEFAULT_PATROL_CONFIG,
+      ...stored,
+      sources: Array.isArray(stored.sources) ? stored.sources : [],
+    };
+  },
+  savePatrolConfig: (config: PatrolConfig) => setItem(KEYS.PATROL_CONFIG, config),
+
+  getPatrolState: async (): Promise<PatrolState> => {
+    const stored = await getItem<Partial<PatrolState>>(KEYS.PATROL_STATE, {});
+    return { ...DEFAULT_PATROL_STATE, ...stored };
+  },
+  savePatrolState: (state: PatrolState) => setItem(KEYS.PATROL_STATE, state),
+
+  getApplyQueueState: async (): Promise<ApplyQueueState> => {
+    const stored = await getItem<Partial<ApplyQueueState>>(KEYS.APPLY_QUEUE_STATE, {});
+    return { ...DEFAULT_APPLY_QUEUE_STATE, ...stored };
+  },
+  saveApplyQueueState: (state: ApplyQueueState) =>
+    setItem(KEYS.APPLY_QUEUE_STATE, state),
 
   getClientId: async () => {
     if (typeof chrome === 'undefined' || !chrome.storage?.local) {

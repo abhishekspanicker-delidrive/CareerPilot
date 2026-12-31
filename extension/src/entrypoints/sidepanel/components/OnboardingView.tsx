@@ -10,9 +10,16 @@ import {
   Wand2,
 } from 'lucide-react';
 import { backendClient } from '../../../lib/backend-client';
+import { KNOWN_CITIES } from '../../../lib/location-commute';
 import { readResumeFileText } from '../../../lib/pdf-reader';
 import type { QuotaStatus } from '../../../types/ai';
-import type { MasterCV, UserProfile } from '../../../types/profile';
+import type {
+  CommutePreference,
+  MasterCV,
+  ScreeningDefaults,
+  UserProfile,
+  YesNoPreference,
+} from '../../../types/profile';
 
 interface OnboardingViewProps {
   initialCv: MasterCV | null;
@@ -46,6 +53,27 @@ function splitCsv(value: string): string[] {
     .filter(Boolean);
 }
 
+function formatSkillYears(skillYears?: Record<string, number>): string {
+  if (!skillYears) return '';
+  return Object.entries(skillYears)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join(', ');
+}
+
+function parseSkillYears(raw: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const part of raw.split(',')) {
+    const idx = part.indexOf(':');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const num = Number.parseFloat(part.slice(idx + 1).trim());
+    if (key && Number.isFinite(num) && num >= 0) {
+      out[key] = num;
+    }
+  }
+  return out;
+}
+
 export default function OnboardingView({
   initialCv,
   initialProfile,
@@ -54,6 +82,9 @@ export default function OnboardingView({
 }: OnboardingViewProps) {
   const [cv, setCv] = useState<MasterCV>(() => initialCv ?? createEmptyCv());
   const [profile, setProfile] = useState<UserProfile>(() => initialProfile);
+  const [skillYearsText, setSkillYearsText] = useState<string>(() =>
+    formatSkillYears(initialProfile.screeningDefaults?.skillYears),
+  );
   const [rawInput, setRawInput] = useState<string>(initialCv?.rawText ?? '');
   const [parseBusy, setParseBusy] = useState(false);
   const [parseMessage, setParseMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
@@ -144,6 +175,16 @@ export default function OnboardingView({
     } finally {
       setSaveBusy(false);
     }
+  }
+
+  function updateScreening(patch: Partial<ScreeningDefaults>) {
+    setProfile((prev) => ({
+      ...prev,
+      screeningDefaults: {
+        ...(prev.screeningDefaults ?? {}),
+        ...patch,
+      },
+    }));
   }
 
   return (
@@ -684,6 +725,257 @@ export default function OnboardingView({
           value={profile.bannedAiPhrases.join(', ')}
           onChange={(v) => setProfile({ ...profile, bannedAiPhrases: splitCsv(v) })}
         />
+      </section>
+
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-3">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-indigo-300">
+            <UserCheck className="h-4 w-4" />
+            <span>4. Screening Questions (Auto-Fill FAQs)</span>
+          </div>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            Saved answers are filled automatically during Auto-Apply so forms advance without stopping.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Field
+            label="Default Years of Experience"
+            value={
+              profile.screeningDefaults?.defaultYearsOfExperience !== undefined
+                ? String(profile.screeningDefaults.defaultYearsOfExperience)
+                : ''
+            }
+            placeholder="e.g. 3"
+            onChange={(v) => {
+              const num = Number.parseFloat(v);
+              updateScreening({
+                defaultYearsOfExperience: Number.isFinite(num) && num >= 0 ? num : undefined,
+              });
+            }}
+          />
+          <Field
+            label="Skill Years (Skill: Years)"
+            value={skillYearsText}
+            placeholder="Java: 3, Spring Boot: 3"
+            onChange={(v) => {
+              setSkillYearsText(v);
+              updateScreening({ skillYears: parseSkillYears(v) });
+            }}
+          />
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-[11px]">
+          <label className="block space-y-1">
+            <span className="text-slate-400">Commuting OK?</span>
+            <select
+              value={profile.screeningDefaults?.willingToCommute ?? ''}
+              onChange={(e) => {
+                const next = e.target.value as CommutePreference;
+                const patch: Partial<ScreeningDefaults> = { willingToCommute: next };
+                if (
+                  next === 'local_only' &&
+                  !profile.screeningDefaults?.commuteCity &&
+                  (cv.location ?? '').trim()
+                ) {
+                  patch.commuteCity = (cv.location ?? '').trim();
+                }
+                updateScreening(patch);
+              }}
+              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="">Ask me</option>
+              <option value="yes">Yes (any city)</option>
+              <option value="local_only">Only within city / radius</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-slate-400">Willing to Relocate?</span>
+            <select
+              value={profile.screeningDefaults?.willingToRelocate ?? ''}
+              onChange={(e) =>
+                updateScreening({ willingToRelocate: e.target.value as YesNoPreference })
+              }
+              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="">Ask me</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-slate-400">Bachelor&apos;s Degree?</span>
+            <select
+              value={profile.screeningDefaults?.hasBachelorsDegree ?? ''}
+              onChange={(e) =>
+                updateScreening({ hasBachelorsDegree: e.target.value as YesNoPreference })
+              }
+              className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="">Ask me</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+        </div>
+
+        {profile.screeningDefaults?.willingToCommute === 'local_only' && (
+          <div className="rounded-lg border border-indigo-500/25 bg-slate-950/70 p-2.5 space-y-2">
+            <div className="grid grid-cols-3 gap-2 text-[11px]">
+              <label className="block space-y-1 col-span-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-slate-400">Commute City</span>
+                  {(cv.location ?? '').trim() &&
+                    (cv.location ?? '').trim().toLowerCase() !==
+                      (profile.screeningDefaults?.commuteCity ?? '').trim().toLowerCase() && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateScreening({ commuteCity: (cv.location ?? '').trim() })
+                        }
+                        className="text-[10px] text-indigo-400 hover:text-indigo-300"
+                      >
+                        Use CV
+                      </button>
+                    )}
+                </div>
+                <input
+                  type="text"
+                  list="careerpilot-commute-cities"
+                  value={profile.screeningDefaults?.commuteCity ?? ''}
+                  placeholder={(cv.location ?? '').trim() || 'e.g. Bengaluru'}
+                  onChange={(e) => updateScreening({ commuteCity: e.target.value })}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-600"
+                />
+                <datalist id="careerpilot-commute-cities">
+                  {KNOWN_CITIES.map((city) => (
+                    <option key={city.name} value={city.name} />
+                  ))}
+                </datalist>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-slate-400">Radius (km)</span>
+                <select
+                  value={String(profile.screeningDefaults?.commuteRadiusKm ?? 25)}
+                  onChange={(e) =>
+                    updateScreening({ commuteRadiusKm: Number.parseInt(e.target.value, 10) || 25 })
+                  }
+                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-xs text-slate-100"
+                >
+                  <option value="10">10 km</option>
+                  <option value="25">25 km</option>
+                  <option value="50">50 km</option>
+                  <option value="100">100 km</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-slate-400">Outside Radius</span>
+                <select
+                  value={profile.screeningDefaults?.commuteOutsideAction ?? ''}
+                  onChange={(e) =>
+                    updateScreening({
+                      commuteOutsideAction: e.target.value as '' | 'no',
+                    })
+                  }
+                  className="w-full rounded-lg bg-slate-950 border border-slate-800 px-2 py-1.5 text-xs text-slate-100"
+                >
+                  <option value="">Ask me</option>
+                  <option value="no">Answer No</option>
+                </select>
+              </label>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              Auto-answers <span className="text-emerald-300 font-medium">Yes</span> within{' '}
+              {profile.screeningDefaults?.commuteRadiusKm ?? 25} km of{' '}
+              {profile.screeningDefaults?.commuteCity?.trim() || 'your city'}; otherwise{' '}
+              {profile.screeningDefaults?.commuteOutsideAction === 'no'
+                ? 'answers No'
+                : 'pauses to ask you'}
+              .
+            </p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          <Field
+            label="Current Salary / CTC"
+            value={profile.screeningDefaults?.currentSalary ?? ''}
+            placeholder="e.g. 1200000"
+            onChange={(v) => updateScreening({ currentSalary: v })}
+          />
+          <Field
+            label="Expected Salary / CTC"
+            value={profile.screeningDefaults?.expectedSalary ?? ''}
+            placeholder="e.g. 1600000"
+            onChange={(v) => updateScreening({ expectedSalary: v })}
+          />
+        </div>
+
+        <div className="space-y-2 pt-1 border-t border-slate-800">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-slate-300">
+              Custom Question Rules (keyword → answer)
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                updateScreening({
+                  customRules: [
+                    ...(profile.screeningDefaults?.customRules ?? []),
+                    { keyword: '', answer: '' },
+                  ],
+                })
+              }
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer"
+            >
+              <Plus className="h-3 w-3" /> Add Rule
+            </button>
+          </div>
+          {(profile.screeningDefaults?.customRules ?? []).map((rule, idx) => (
+            <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-1.5 items-center">
+              <input
+                type="text"
+                value={rule.keyword}
+                placeholder="Question contains (e.g. night shift)"
+                onChange={(e) => {
+                  const next = (profile.screeningDefaults?.customRules ?? []).map((r, rIdx) =>
+                    rIdx === idx ? { ...r, keyword: e.target.value } : r,
+                  );
+                  updateScreening({ customRules: next });
+                }}
+                className="rounded-lg bg-slate-950 border border-slate-800 px-2 py-1 text-[11px] text-slate-100"
+              />
+              <input
+                type="text"
+                value={rule.answer}
+                placeholder="Answer (e.g. Yes / 3)"
+                onChange={(e) => {
+                  const next = (profile.screeningDefaults?.customRules ?? []).map((r, rIdx) =>
+                    rIdx === idx ? { ...r, answer: e.target.value } : r,
+                  );
+                  updateScreening({ customRules: next });
+                }}
+                className="rounded-lg bg-slate-950 border border-slate-800 px-2 py-1 text-[11px] text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  updateScreening({
+                    customRules: (profile.screeningDefaults?.customRules ?? []).filter(
+                      (_, rIdx) => rIdx !== idx,
+                    ),
+                  })
+                }
+                className="text-rose-400 hover:text-rose-300 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
       </section>
 
       <div className="sticky bottom-0 bg-slate-950/95 backdrop-blur border-t border-slate-800 pt-2.5 pb-1 flex items-center justify-between gap-2">

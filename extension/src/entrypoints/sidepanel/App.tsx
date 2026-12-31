@@ -13,7 +13,12 @@ import {
 } from 'lucide-react';
 import { backendClient } from '../../lib/backend-client';
 import { sendRuntimeMessage, type ActiveTabSummary } from '../../lib/messaging';
-import { DEFAULT_BACKEND_SETTINGS, DEFAULT_USER_PROFILE, storage } from '../../lib/storage';
+import {
+  DEFAULT_BACKEND_SETTINGS,
+  DEFAULT_USER_PROFILE,
+  STORAGE_KEYS,
+  storage,
+} from '../../lib/storage';
 import type { BackendHealth, BackendSettings, ByokVendor, QuotaStatus } from '../../types/ai';
 import type { EvaluationResult, ExtractedJD } from '../../types/evaluation';
 import type { MasterCV, UserProfile } from '../../types/profile';
@@ -77,6 +82,24 @@ export default function App() {
 
   useEffect(() => {
     void refreshState();
+
+    if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return;
+    const listener = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area !== 'local') return;
+      const evalChange = changes[STORAGE_KEYS.EVALUATIONS];
+      if (evalChange?.newValue) {
+        setEvaluations(evalChange.newValue as EvaluationResult[]);
+      }
+      const trackerChange = changes[STORAGE_KEYS.TRACKER_ENTRIES];
+      if (trackerChange?.newValue) {
+        setTrackerEntries(trackerChange.newValue as TrackerEntry[]);
+      }
+    };
+    chrome.storage.onChanged.addListener(listener);
+    return () => chrome.storage.onChanged.removeListener(listener);
   }, []);
 
   async function handleSaveSettings() {
@@ -223,6 +246,7 @@ export default function App() {
         backendSettings={settings}
         capturedJd={capturedJd}
         activeEvaluation={activeEvaluation}
+        trackerEntries={trackerEntries}
         onCaptureJd={handleCaptureJd}
         onSaveEvaluation={handleSaveEvaluation}
         onPacketReady={handlePacketReady}

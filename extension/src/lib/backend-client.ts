@@ -202,8 +202,18 @@ export const backendClient = {
       { entries, minDays },
     ),
 
-  exportTrackerCsv: (entries: TrackerEntry[]) =>
-    postJson<{ content: string; filename: string }>('/api/v1/tracker/export/csv', { entries }),
+  exportTrackerCsv: (
+    entries: TrackerEntry[],
+    details?: {
+      evaluations?: EvaluationResult[];
+      tailoredCvs?: Record<string, TailoredCV>;
+      outreachPacks?: Record<string, OutreachPack>;
+    },
+  ) =>
+    postJson<{ content: string; filename: string }>('/api/v1/tracker/export/csv', {
+      entries,
+      ...(details ?? {}),
+    }),
 
   exportTrackerMarkdown: (entries: TrackerEntry[]) =>
     postJson<{ content: string; filename: string }>(

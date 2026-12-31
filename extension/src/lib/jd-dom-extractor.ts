@@ -292,25 +292,34 @@ function findLinkedInDetailContainer(doc: Document): Element | null {
   return null;
 }
 
+function cleanExtractedLocation(raw: string): string {
+  const firstSegment = raw.split(/[·•|\n]/)[0]?.replace(/\s+/g, ' ').trim() ?? '';
+  return firstSegment || raw.trim();
+}
+
 function extractLinkedInTitleAndCompany(
   doc: Document,
   detailRoot: Element | null,
 ): { title: string; company: string; location: string } {
   const scope: ParentNode = detailRoot ?? doc;
+  const searchRoots: ParentNode[] = detailRoot ? [scope, doc] : [doc];
 
-  let title = firstText(scope, [
-    '.job-details-jobs-unified-top-card__job-title h1',
-    '.job-details-jobs-unified-top-card__job-title a',
-    '.job-details-jobs-unified-top-card__job-title',
-    '.top-card-layout__title',
-    'a[href*="/jobs/view/"] h1',
-    'a[href*="/jobs/view/"] span',
-    'a[href*="/jobs/view/"]',
-    'h1',
-    'h2',
-  ]);
-
-  if (/^about the job$/i.test(title) || /^jobs that match/i.test(title)) {
+  let title = '';
+  for (const root of searchRoots) {
+    title = firstText(root, [
+      '.job-details-jobs-unified-top-card__job-title h1',
+      '.job-details-jobs-unified-top-card__job-title a',
+      '.job-details-jobs-unified-top-card__job-title',
+      '.top-card-layout__title',
+      'a[href*="/jobs/view/"] h1',
+      'a[href*="/jobs/view/"] span',
+      'a[href*="/jobs/view/"]',
+      'h1',
+      'h2',
+    ]);
+    if (title && !/^about the job$/i.test(title) && !/^jobs that match/i.test(title)) {
+      break;
+    }
     title = '';
   }
 
@@ -328,20 +337,31 @@ function extractLinkedInTitleAndCompany(
     }
   }
 
-  const company = firstText(scope, [
-    '.job-details-jobs-unified-top-card__company-name a',
-    '.job-details-jobs-unified-top-card__company-name',
-    '.topcard__org-name-link',
-    'a[href*="/company/"][aria-label]',
-    'a[href*="/company/"]',
-  ]);
+  let company = '';
+  for (const root of searchRoots) {
+    company = firstText(root, [
+      '.job-details-jobs-unified-top-card__company-name a',
+      '.job-details-jobs-unified-top-card__company-name',
+      '.topcard__org-name-link',
+      'a[href*="/company/"][aria-label]',
+      'a[href*="/company/"]',
+    ]);
+    if (company) break;
+  }
 
-  const location = firstText(scope, [
-    '.job-details-jobs-unified-top-card__primary-description-container',
-    '.topcard__flavor--bullet',
-  ]);
+  let rawLocation = '';
+  for (const root of searchRoots) {
+    rawLocation = firstText(root, [
+      '.job-details-jobs-unified-top-card__primary-description-container',
+      '.job-details-jobs-unified-top-card__tertiary-description-container',
+      '.jobs-unified-top-card__primary-description',
+      '.jobs-unified-top-card__bullet',
+      '.topcard__flavor--bullet',
+    ]);
+    if (rawLocation) break;
+  }
 
-  return { title, company, location };
+  return { title, company, location: cleanExtractedLocation(rawLocation) };
 }
 
 const PLATFORM_DESCRIPTION_SELECTORS: Record<JobSourcePlatform, string[]> = {
@@ -465,7 +485,11 @@ export function extractJdFromDocument(doc: Document, url: string): RawDomExtract
         ? visible.text
         : jsonLd?.description || visible.text;
 
-  const fullPageSignal = `${container?.textContent?.slice(0, 4000) ?? ''}\n${rawText}`;
+  const topCardSignal =
+    doc
+      .querySelector('.jobs-details-top-card, .jobs-unified-top-card, main')
+      ?.textContent?.slice(0, 2000) ?? '';
+  const fullPageSignal = `${topCardSignal}\n${container?.textContent?.slice(0, 4000) ?? ''}\n${rawText}`;
 
   return {
     hiddenBlockCount: visible.hiddenCount,

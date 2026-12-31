@@ -76,4 +76,46 @@ class TrackerStep6Tests {
         assertTrue(md.contains("[Java Dev](https://example.com/1)"));
         assertTrue(md.contains("| Ready |"));
     }
+
+    @Test
+    void csvExportIncludesEvaluationLocationsSkillsTailoredAndOutreachDetails() {
+        TrackerEntry entry = new TrackerEntry(
+                "trk-1", "eval-1", "2026-12-29", "JMR Consulting", "", "Java Backend Developer",
+                "https://www.linkedin.com/jobs/view/4504799027/", "linkedin",
+                4.6, "Ready", true, "Strong backend match", "2026-12-29", "2026-12-29T10:00:00Z"
+        );
+        ExtractedJD jd = new ExtractedJD(
+                "https://www.linkedin.com/jobs/view/4504799027/", "linkedin",
+                "Java Backend Developer", "JMR Consulting", "Bengaluru, Karnataka, India",
+                "raw", "sanitized", false, java.util.List.of(), "2026-12-29T09:55:00Z"
+        );
+        EvaluationResult eval = new EvaluationResult(
+                "eval-1", jd, 4.6, "strong_apply",
+                new Dimensions(4.8, 4.7, 4.2, 4.5, 0.0),
+                java.util.List.of(new WeightedRequirement("Java / Spring Boot", "critical", "explicit_in_jd", "matched", "5y")),
+                java.util.List.of("Kafka"),
+                java.util.List.of(),
+                "Great Java Spring Boot alignment.",
+                "2026-12-29T09:56:00Z",
+                "deterministic"
+        );
+        TailoredCV tailoredCv = new TailoredCV(
+                "eval-1", "JMR Consulting", "Java Backend Developer", "Vishnu", "headline", "summary",
+                java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of(), "en"
+        );
+
+        String csv = trackerService.exportCsv(
+                java.util.List.of(entry),
+                java.util.List.of(eval),
+                java.util.Map.of("eval-1", tailoredCv),
+                java.util.Map.of()
+        );
+        assertTrue(csv.contains("Location,Platform,Score,Decision,Status,PDF,TailoredCV,OutreachReady,CVMatch"));
+        assertTrue(csv.contains("Bengaluru, Karnataka, India"));
+        assertTrue(csv.contains("strong_apply"));
+        assertTrue(csv.contains("Java / Spring Boot"));
+        assertTrue(csv.contains("Kafka"));
+        assertTrue(csv.contains("Great Java Spring Boot alignment."));
+        assertTrue(csv.contains("deterministic"));
+    }
 }

@@ -87,6 +87,12 @@ public class ApiController {
     ) {}
     public record ExportCoverLetterRequest(OutreachPack outreach, MasterCV cv, String pageFormat, Integer maxPages) {}
     public record TrackerEntriesRequest(List<TrackerEntry> entries) {}
+    public record TrackerExportRequest(
+            List<TrackerEntry> entries,
+            List<EvaluationResult> evaluations,
+            Map<String, TailoredCV> tailoredCvs,
+            Map<String, OutreachPack> outreachPacks
+    ) {}
     public record TrackerDuplicateRequest(TrackerEntry candidate, List<TrackerEntry> entries) {}
     public record TrackerCloseStaleRequest(List<TrackerEntry> entries, Integer minDays) {}
     public record GapsAnalyzeRequest(List<EvaluationResult> evaluations, List<TrackerEntry> entries, MasterCV cv) {}
@@ -324,9 +330,9 @@ public class ApiController {
     }
 
     @PostMapping("/tracker/export/csv")
-    public Map<String, String> exportTrackerCsv(@RequestBody TrackerEntriesRequest req) {
+    public Map<String, String> exportTrackerCsv(@RequestBody TrackerExportRequest req) {
         return Map.of(
-                "content", trackerService.exportCsv(req.entries()),
+                "content", trackerService.exportCsv(req.entries(), req.evaluations(), req.tailoredCvs(), req.outreachPacks()),
                 "filename", "careerpilot-applications-" + LocalDate.now() + ".csv"
         );
     }

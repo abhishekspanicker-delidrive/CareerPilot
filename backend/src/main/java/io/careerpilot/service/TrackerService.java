@@ -146,28 +146,133 @@ public class TrackerService {
     }
 
     public String exportCsv(List<TrackerEntry> entries) {
+        return exportCsv(entries, null, null, null);
+    }
+
+    public String exportCsv(
+            List<TrackerEntry> entries,
+            List<EvaluationResult> evaluations,
+            Map<String, TailoredCV> tailoredCvs,
+            Map<String, OutreachPack> outreachPacks
+    ) {
         StringBuilder sb = new StringBuilder();
-        sb.append("#,Date,Company,Via,Role,Score,Status,PDF,URL,LastContact,Notes\n");
+        sb.append("#,Date,Company,Via,Role,Location,Platform,Score,Decision,Status,PDF,TailoredCV,OutreachReady,CVMatch,RoleAlignment,CompensationFit,CultureSignals,RedFlagDeductions,MatchedRequirements,MissingSkills,RedFlags,Summary,PostingClosed,InjectionWarnings,ProviderUsed,EvaluatedAt,LastContact,UpdatedAt,URL,Notes,TrackerID,EvaluationID\n");
         if (entries == null) return sb.toString();
+
+        Map<String, EvaluationResult> evalById = new HashMap<>();
+        Map<String, EvaluationResult> evalByUrl = new HashMap<>();
+        if (evaluations != null) {
+            for (EvaluationResult ev : evaluations) {
+                if (ev == null) continue;
+                if (hasText(ev.id())) {
+                    evalById.put(ev.id(), ev);
+                }
+                if (ev.jd() != null && hasText(ev.jd().url())) {
+                    String norm = normalizeUrl(ev.jd().url());
+                    if (!norm.isBlank()) {
+                        evalByUrl.putIfAbsent(norm, ev);
+                    }
+                }
+            }
+        }
 
         int idx = 1;
         for (TrackerEntry e : entries) {
-            String company = hasText(e.company()) ? e.company() : "?";
+            EvaluationResult ev = hasText(e.evaluationId()) ? evalById.get(e.evaluationId()) : null;
+            if (ev == null && hasText(e.url())) {
+                ev = evalByUrl.get(normalizeUrl(e.url()));
+            }
+            ExtractedJD jd = ev != null ? ev.jd() : null;
+            Dimensions dim = ev != null ? ev.dimensions() : null;
+
+            String evalId = hasText(e.evaluationId()) ? e.evaluationId().trim() : (ev != null ? nonBlank(ev.id(), "") : "");
+            boolean hasTailored = tailoredCvs != null && !evalId.isBlank() && tailoredCvs.containsKey(evalId);
+            boolean hasOutreach = outreachPacks != null && !evalId.isBlank() && outreachPacks.containsKey(evalId);
+
+            String company = hasText(e.company()) ? e.company() : (jd != null && hasText(jd.company()) ? jd.company() : "?");
             String via = hasText(e.via()) ? e.via() : "-";
-            String score = e.score() != null ? String.format(Locale.ROOT, "%.1f", e.score()) : "N/A";
+            String role = nonBlank(e.role(), jd != null ? nonBlank(jd.title(), "") : "");
+            String location = jd != null ? nonBlank(jd.location(), "") : "";
+            String platform = hasText(e.platform()) ? e.platform().trim() : (jd != null ? nonBlank(jd.platform(), "") : "");
+
+            Double resolvedScore = e.score() != null ? e.score() : (ev != null ? ev.globalScore() : null);
+            String score = resolvedScore != null ? String.format(Locale.ROOT, "%.1f", resolvedScore) : "N/A";
+            String decision = ev != null ? nonBlank(ev.decision(), "") : "";
+
+            String cvMatch = dim != null ? formatMetric(dim.cvMatch()) : "";
+            String roleAlignment = dim != null ? formatMetric(dim.roleAlignment()) : "";
+            String compensationFit = dim != null ? formatMetric(dim.compensationFit()) : "";
+            String cultureSignals = dim != null ? formatMetric(dim.cultureSignals()) : "";
+            String redFlagDeductions = dim != null ? formatMetric(dim.redFlagDeductions()) : "";
+
+            String matchedReqs = formatMatchedRequirements(ev != null ? ev.weightedRequirements() : null);
+            String missingSkills = joinList(ev != null ? ev.missingSkills() : null);
+            String redFlags = joinList(ev != null ? ev.redFlags() : null);
+            String summary = ev != null ? nonBlank(ev.summary(), "") : "";
+            String postingClosed = jd != null ? (jd.isLikelyClosed() ? "YES" : "NO") : "";
+            String injectionWarnings = joinList(jd != null ? jd.injectionWarnings() : null);
+            String providerUsed = ev != null ? nonBlank(ev.providerUsed(), "") : "";
+            String evaluatedAt = ev != null ? nonBlank(ev.evaluatedAt(), "") : "";
+            String url = hasText(e.url()) ? e.url().trim() : (jd != null ? nonBlank(jd.url(), "") : "");
+
             sb.append(idx++).append(',')
                     .append(csvCell(nonBlank(e.date(), ""))).append(',')
                     .append(csvCell(company)).append(',')
                     .append(csvCell(via)).append(',')
-                    .append(csvCell(nonBlank(e.role(), ""))).append(',')
+                    .append(csvCell(role)).append(',')
+                    .append(csvCell(location)).append(',')
+                    .append(csvCell(platform)).append(',')
                     .append(csvCell(score)).append(',')
+                    .append(csvCell(decision)).append(',')
                     .append(csvCell(normalizeStatus(e.status()))).append(',')
                     .append(csvCell(e.pdfReady() ? "YES" : "NO")).append(',')
-                    .append(csvCell(nonBlank(e.url(), ""))).append(',')
+                    .append(csvCell(hasTailored ? "YES" : "NO")).append(',')
+                    .append(csvCell(hasOutreach ? "YES" : "NO")).append(',')
+                    .append(csvCell(cvMatch)).append(',')
+                    .append(csvCell(roleAlignment)).append(',')
+                    .append(csvCell(compensationFit)).append(',')
+                    .append(csvCell(cultureSignals)).append(',')
+                    .append(csvCell(redFlagDeductions)).append(',')
+                    .append(csvCell(matchedReqs)).append(',')
+                    .append(csvCell(missingSkills)).append(',')
+                    .append(csvCell(redFlags)).append(',')
+                    .append(csvCell(summary)).append(',')
+                    .append(csvCell(postingClosed)).append(',')
+                    .append(csvCell(injectionWarnings)).append(',')
+                    .append(csvCell(providerUsed)).append(',')
+                    .append(csvCell(evaluatedAt)).append(',')
                     .append(csvCell(nonBlank(e.lastContactAt(), ""))).append(',')
-                    .append(csvCell(nonBlank(e.notes(), ""))).append('\n');
+                    .append(csvCell(nonBlank(e.updatedAt(), ""))).append(',')
+                    .append(csvCell(url)).append(',')
+                    .append(csvCell(nonBlank(e.notes(), ""))).append(',')
+                    .append(csvCell(nonBlank(e.id(), ""))).append(',')
+                    .append(csvCell(evalId)).append('\n');
         }
         return sb.toString();
+    }
+
+    private static String formatMetric(double val) {
+        return String.format(Locale.ROOT, "%.1f", val);
+    }
+
+    private static String formatMatchedRequirements(List<WeightedRequirement> reqs) {
+        if (reqs == null || reqs.isEmpty()) return "";
+        List<String> matched = new ArrayList<>();
+        for (WeightedRequirement r : reqs) {
+            if (r != null && "matched".equalsIgnoreCase(r.status()) && hasText(r.requirement())) {
+                matched.add(r.requirement().trim());
+            }
+        }
+        return String.join("; ", matched);
+    }
+
+    private static String joinList(List<String> items) {
+        if (items == null || items.isEmpty()) return "";
+        List<String> clean = new ArrayList<>();
+        for (String item : items) {
+            if (hasText(item)) clean.add(item.trim());
+        }
+        return String.join("; ", clean);
     }
 
     public String exportMarkdown(List<TrackerEntry> entries) {
